@@ -23,6 +23,8 @@ class HelpUrlExpert:
     @classmethod
     def the_one(cls):
         """Get the single global HelpUrlExpert object."""
+        # Two threads may each build one the first time. That's harmless: each instance
+        # reads the ini file on its own, and the extra one is just discarded.
         if cls.THE_ONE is None:
             cls.THE_ONE = cls(settings.HELP_TOKENS_INI_FILE)
         return cls.THE_ONE
@@ -45,8 +47,11 @@ class HelpUrlExpert:
 
         """
         if self.config is None:
-            self.config = configparser.ConfigParser()
-            self.config.read(self.ini_file_name)
+            # Only publish the parser once it is filled; other threads may be reading. Two threads
+            # may both read the file the first time, which is harmless.
+            config = configparser.ConfigParser()
+            config.read(self.ini_file_name)
+            self.config = config
 
         if option:
             try:

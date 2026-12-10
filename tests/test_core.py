@@ -2,6 +2,8 @@
 Tests for the `help-tokens.core` module.
 """
 
+import configparser
+import threading
 
 import pytest
 
@@ -53,3 +55,29 @@ def test_no_language_code(sample_expert, book_settings):
     book_settings.HELP_TOKENS_LANGUAGE_CODE = None
     expected = "https://docs.openedx.org/en/latest/learners/SFD_instructor_dash_help.html"
     assert sample_expert.url_for_token("instructor") == expected
+
+
+def test_lookup_during_first_read(sample_expert, book_settings, monkeypatch):
+    """A lookup made while another thread reads the ini file gets the right URL."""
+    reading, done = threading.Event(), threading.Event()
+    real_read = configparser.ConfigParser.read
+    urls = []
+
+    def blocked_read(self, *args, **kwargs):
+        reading.set()
+        done.wait(timeout=5)
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(configparser.ConfigParser, "read", blocked_read)
+    reader = threading.Thread(target=lambda: urls.append(sample_expert.url_for_token("instructor")))
+    reader.start()
+    assert reading.wait(timeout=5)
+    monkeypatch.setattr(configparser.ConfigParser, "read", real_read)
+    try:
+        urls.append(sample_expert.url_for_token("instructor"))
+    finally:
+        done.set()
+        reader.join(timeout=5)
+    assert not reader.is_alive()
+    expected = "https://docs.openedx.org/en/latest/learners/SFD_instructor_dash_help.html"
+    assert urls == [expected, expected]

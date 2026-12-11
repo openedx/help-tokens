@@ -4,6 +4,7 @@ The core logic for help-tokens.
 
 import configparser
 import logging
+import threading
 
 from django.conf import settings
 
@@ -19,12 +20,14 @@ class HelpUrlExpert:
         self.config = None
 
     THE_ONE = None
+    _the_one_lock = threading.Lock()
 
     @classmethod
     def the_one(cls):
         """Get the single global HelpUrlExpert object."""
-        if cls.THE_ONE is None:
-            cls.THE_ONE = cls(settings.HELP_TOKENS_INI_FILE)
+        with cls._the_one_lock:
+            if cls.THE_ONE is None:
+                cls.THE_ONE = cls(settings.HELP_TOKENS_INI_FILE)
         return cls.THE_ONE
 
     def get_config_value(self, section_name, option, default_option="default"):
@@ -45,8 +48,10 @@ class HelpUrlExpert:
 
         """
         if self.config is None:
-            self.config = configparser.ConfigParser()
-            self.config.read(self.ini_file_name)
+            # Only publish the parser once it is filled; other threads may be reading.
+            config = configparser.ConfigParser()
+            config.read(self.ini_file_name)
+            self.config = config
 
         if option:
             try:
